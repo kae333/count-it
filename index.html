@@ -1,0 +1,1109 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>COUNT IT!</title>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+
+<style>
+
+:root {
+    --bg: #9CB7D3;
+    --panel: #FAF8F3;
+    --brown: #39282C;
+    --yellow: #F9DF8E;
+    --blue: #9CB7D3;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100dvh;
+    background: radial-gradient(
+        ellipse at top,
+        #E0EAF3,
+        #9CB7D3 85%
+    );
+    color: var(--brown);
+    font-family: "Yu Gothic", sans-serif;
+    text-align: center;
+}
+
+header {
+    padding: 22px;
+    letter-spacing: 7px;
+    font-size: 24px;
+    font-weight: bold;
+}
+
+.container {
+    width: 92%;
+    max-width: 1000px;
+    margin: auto;
+}
+
+.panel {
+    padding: 30px 20px;
+    background: var(--panel);
+    border: 1px solid #39282C20;
+    border-radius: 24px;
+    box-shadow: 0 8px 30px #39282C15;
+}
+
+h1 {
+    font-size: clamp(32px, 7vw, 65px);
+}
+
+.label {
+    color: var(--brown);
+    font-size: 17px;
+    font-weight: bold;
+    letter-spacing: 5px;
+}
+
+.target {
+    font-size: clamp(75px, 15vw, 170px);
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+    color: var(--brown);
+}
+
+.elapsed {
+    color: var(--brown);
+    font-size: clamp(45px, 10vw, 110px);
+    font-weight: bold;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+}
+
+.unit {
+    font-size: 25px;
+}
+
+.line {
+    height: 1px;
+    background: var(--blue);
+    margin: 20px 0;
+}
+
+.result {
+    font-size: clamp(25px, 5vw, 45px);
+    font-weight: bold;
+    margin: 20px auto 8px;
+    padding: 16px;
+    background: var(--yellow);
+    color: var(--brown);
+    border-radius: 14px;
+}
+
+.status {
+    color: var(--brown);
+    min-height: 24px;
+    font-weight: 500;
+}
+
+button {
+    padding: 16px 24px;
+    margin: 6px;
+    border: none;
+    border-radius: 12px;
+    background: var(--brown);
+    color: var(--yellow);
+    font-family: inherit;
+    font-weight: bold;
+    font-size: 17px;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: 0.15s;
+}
+
+button:hover:not(:disabled) {
+    filter: brightness(1.15);
+}
+
+button:active:not(:disabled) {
+    transform: scale(0.98);
+}
+
+button:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+.secondary {
+    background: var(--panel);
+    color: var(--brown);
+    border: 1px solid #39282C30;
+}
+
+.controls {
+    margin: 20px 0;
+}
+
+.player {
+    max-width: 500px;
+    margin: auto;
+}
+
+.player-button {
+    display: block;
+    width: 100%;
+    height: 150px;
+    margin: 20px 0;
+    font-size: 42px;
+    letter-spacing: 5px;
+}
+
+.stop {
+    background: var(--yellow);
+    color: var(--brown);
+}
+
+.perfect {
+    background: var(--brown);
+    color: var(--yellow);
+    box-shadow: 0 0 20px #F9DF8E;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+@media (max-width: 600px) {
+
+    header {
+        padding: 18px;
+        font-size: 20px;
+    }
+
+    .panel {
+        padding: 24px 16px;
+    }
+
+    .player-button {
+        height: 130px;
+        font-size: 36px;
+    }
+
+}
+
+</style>
+</head>
+
+<body>
+
+<header>COUNT IT!</header>
+
+<main class="container">
+
+<!-- ============================= -->
+<!-- ホーム画面 -->
+<!-- ============================= -->
+
+<section id="home" class="panel" hidden>
+
+    <div class="label">TRUST YOUR TIMING</div>
+
+    <h1>ピッタリ秒数。</h1>
+
+    <p>自分の感覚を信じてストップ！</p>
+
+    <button onclick="location.hash='host'">
+        観客用画面
+    </button>
+
+    <button class="secondary"
+            onclick="location.hash='player'">
+        プレイヤー用画面
+    </button>
+
+</section>
+
+
+<!-- ============================= -->
+<!-- 観客用画面 -->
+<!-- ============================= -->
+
+<section id="host" hidden>
+
+    <div class="panel">
+
+        <div class="label">TARGET</div>
+
+        <div class="target">
+            <span id="target">0.0</span>
+            <span class="unit">秒</span>
+        </div>
+
+        <div class="line"></div>
+
+        <div class="label">YOUR TIME</div>
+
+        <div class="elapsed">
+            <span id="elapsed">0.000</span>
+            <span class="unit">秒</span>
+        </div>
+
+        <div id="result" class="result">
+            スタート待ち
+        </div>
+
+        <div id="judge" class="status"></div>
+
+    </div>
+
+    <div class="controls">
+
+        <button id="nextBtn" onclick="newTarget()">
+            次のお題
+        </button>
+
+        <button id="retryBtn"
+                class="secondary"
+                onclick="resetRound()">
+            同じお題でもう一度
+        </button>
+
+        <button class="secondary"
+                onclick="fullscreen()">
+            全画面
+        </button>
+
+        <p id="hostStatus" class="status">
+            準備中…
+        </p>
+
+        <button class="secondary"
+                onclick="location.hash=''">
+            ホームへ
+        </button>
+
+    </div>
+
+</section>
+
+
+<!-- ============================= -->
+<!-- プレイヤー用画面 -->
+<!-- ============================= -->
+
+<section id="player" class="player" hidden>
+
+    <div class="panel">
+
+        <div class="label">TRUST YOUR TIMING</div>
+
+        <h2>感覚でストップ！</h2>
+
+        <p id="playerStatus" class="status">
+            準備中…
+        </p>
+
+        <button id="startBtn"
+                class="player-button"
+                onclick="startGame()" disabled>
+            START
+        </button>
+
+        <button id="stopBtn"
+                class="player-button stop"
+                onclick="stopGame()" disabled>
+            STOP
+        </button>
+
+        <button class="secondary"
+                onclick="location.hash=''">
+            ホームへ
+        </button>
+
+    </div>
+
+</section>
+
+</main>
+
+<script>
+
+const $ = id => document.getElementById(id);
+
+
+// ================================
+// 基本設定
+// ================================
+
+// 自動接続用の固定ID
+// プレイヤーによる入力は不要
+
+const ROOM_ID = "count-it-xmas-2026-f8k2m9q4";
+
+const mode = location.hash.slice(1);
+
+let peer = null;
+let connection = null;
+let connectTimeout = null;
+
+let target = 0;
+let round = "";
+let phase = "ready";
+
+let playerRound = "";
+let playerPhase = "waiting";
+
+let startTime = 0;
+let hostStartTime = 0;
+let animationId;
+
+
+// ================================
+// 画面切り替え
+// ================================
+
+window.addEventListener("hashchange", () => {
+
+    if (peer) peer.destroy();
+
+    location.reload();
+
+});
+
+window.addEventListener("pagehide", () => {
+
+    if (peer) peer.destroy();
+
+});
+
+
+// ================================
+// ランダムなお題生成
+// ================================
+
+function newTarget() {
+
+    if (phase === "running") return;
+
+    let next;
+
+    do {
+
+        // 5.0〜10.0秒
+        // 小数第1位までの全51通り
+
+        next =
+            (Math.floor(Math.random() * 51) + 50) / 10;
+
+    } while (next === target);
+
+    target = next;
+
+    $("target").textContent = target.toFixed(1);
+
+    resetRound();
+
+}
+
+
+// ================================
+// ゲームのリセット
+// ================================
+
+function resetRound() {
+
+    if (phase === "running") return;
+
+    cancelAnimationFrame(animationId);
+
+    round = Math.random().toString(36).slice(2);
+
+    phase = "ready";
+
+    $("elapsed").textContent = "0.000";
+
+    $("result").textContent = "スタート待ち";
+
+    $("result").classList.remove("perfect");
+
+    $("judge").textContent = "";
+
+    $("nextBtn").disabled = false;
+
+    $("retryBtn").disabled = false;
+
+    sendState();
+
+}
+
+
+// ================================
+// データ送信
+// ================================
+
+function send(data) {
+
+    if (!connection || !connection.open) {
+
+        return false;
+
+    }
+
+    try {
+
+        connection.send(data);
+
+        return true;
+
+    } catch {
+
+        return false;
+
+    }
+
+}
+
+
+function sendState() {
+
+    // プレイヤー側には
+    // お題・経過時間を送信しない
+
+    send({
+
+        type: "state",
+
+        phase: phase,
+
+        round: round
+
+    });
+
+}
+
+
+// ================================
+// 観客側の自動接続
+// ================================
+
+function initHost() {
+
+    peer = new Peer(ROOM_ID);
+
+    peer.on("open", () => {
+
+        $("hostStatus").textContent =
+            "プレイヤーの準備待ち";
+
+    });
+
+
+    peer.on("connection", conn => {
+
+        // プレイヤーは同時に1台
+
+        if (connection) {
+
+            conn.close();
+
+            return;
+
+        }
+
+        connection = conn;
+
+
+        connectTimeout = setTimeout(() => {
+
+            if (connection === conn && !conn.open) {
+
+                hostDisconnected(conn);
+
+                conn.close();
+
+            }
+
+        }, 10000);
+
+
+        conn.on("open", () => {
+
+            if (connection !== conn) return;
+
+            clearTimeout(connectTimeout);
+
+            $("hostStatus").textContent =
+                "プレイできます";
+
+            sendState();
+
+        });
+
+
+        conn.on("data", data => {
+
+            if (connection === conn) {
+
+                receiveHost(data);
+
+            }
+
+        });
+
+
+        conn.on("close", () => {
+
+            hostDisconnected(conn);
+
+        });
+
+
+        conn.on("error", () => {
+
+            hostDisconnected(conn);
+
+            conn.close();
+
+        });
+
+    });
+
+
+    peer.on("error", () => {
+
+        $("hostStatus").textContent =
+            "通信エラー。ページを再読み込みしてください。";
+
+    });
+
+
+    peer.on("disconnected", () => {
+
+        if (!peer.destroyed) {
+
+            peer.reconnect();
+
+        }
+
+    });
+
+}
+
+
+// ================================
+// 観客側の通信切断
+// ================================
+
+function hostDisconnected(conn) {
+
+    if (connection !== conn) return;
+
+    clearTimeout(connectTimeout);
+
+    connection = null;
+
+    $("hostStatus").textContent =
+        "プレイヤーの準備待ち";
+
+    if (phase === "running") {
+
+        phase = "ready";
+
+        resetRound();
+
+        $("judge").textContent =
+            "通信が切れたため計測を中止しました";
+
+    }
+
+}
+
+
+// ================================
+// プレイヤー側の自動接続
+// ================================
+
+function initPlayer() {
+
+    peer = new Peer();
+
+
+    peer.on("open", () => {
+
+        autoConnect();
+
+    });
+
+
+    peer.on("error", () => {
+
+        if (!connection || !connection.open) {
+
+            playerDisconnected(connection);
+
+        }
+
+    });
+
+
+    peer.on("disconnected", () => {
+
+        if (!peer.destroyed) {
+
+            peer.reconnect();
+
+        }
+
+    });
+
+
+    // 観客用画面が開かれるまで
+    // 2秒ごとに自動接続を試みる
+
+    setInterval(() => {
+
+        if (!peer || peer.destroyed) {
+
+            return;
+
+        }
+
+        autoConnect();
+
+    }, 2000);
+
+}
+
+
+function autoConnect() {
+
+    if (!peer || !peer.open || connection) {
+
+        return;
+
+    }
+
+    const conn = peer.connect(ROOM_ID, {
+
+        reliable: true
+
+    });
+
+    connection = conn;
+
+
+    connectTimeout = setTimeout(() => {
+
+        if (connection === conn && !conn.open) {
+
+            playerDisconnected(conn);
+
+        }
+
+    }, 8000);
+
+
+    conn.on("open", () => {
+
+        if (connection !== conn) return;
+
+        clearTimeout(connectTimeout);
+
+        send({
+
+            type: "hello"
+
+        });
+
+    });
+
+
+    conn.on("data", data => {
+
+        if (connection === conn) {
+
+            receivePlayer(data);
+
+        }
+
+    });
+
+
+    conn.on("close", () => {
+
+        playerDisconnected(conn);
+
+    });
+
+
+    conn.on("error", () => {
+
+        playerDisconnected(conn);
+
+    });
+
+}
+
+
+// ================================
+// プレイヤー側の通信切断
+// ================================
+
+function playerDisconnected(conn) {
+
+    if (connection !== conn) return;
+
+    clearTimeout(connectTimeout);
+
+    connection = null;
+
+    if (conn) conn.close();
+
+    playerPhase = "waiting";
+
+    updatePlayer();
+
+}
+
+
+// ================================
+// STARTボタン
+// ================================
+
+function startGame() {
+
+    if (playerPhase !== "ready") return;
+
+    // スマホ内部で計測開始
+
+    startTime = performance.now();
+
+    playerPhase = "running";
+
+
+    if (!send({
+
+        type: "start",
+
+        round: playerRound
+
+    })) {
+
+        playerDisconnected(connection);
+
+    }
+
+    updatePlayer();
+
+}
+
+
+// ================================
+// STOPボタン
+// ================================
+
+function stopGame() {
+
+    if (playerPhase !== "running") return;
+
+    // 実際に経過した秒数を計算
+
+    const actualTime =
+        (performance.now() - startTime) / 1000;
+
+    playerPhase = "finished";
+
+
+    if (!send({
+
+        type: "stop",
+
+        round: playerRound,
+
+        time: actualTime
+
+    })) {
+
+        playerDisconnected(connection);
+
+    }
+
+    updatePlayer();
+
+}
+
+
+// ================================
+// 観客側のリアルタイム表示
+// ================================
+
+function updateTimer() {
+
+    if (phase !== "running") return;
+
+    const elapsed =
+        (performance.now() - hostStartTime) / 1000;
+
+    $("elapsed").textContent = elapsed.toFixed(3);
+
+    animationId = requestAnimationFrame(updateTimer);
+
+}
+
+
+// ================================
+// 結果表示
+// ================================
+
+function showResult(actualTime) {
+
+    cancelAnimationFrame(animationId);
+
+    phase = "finished";
+
+    // お題との誤差の絶対値
+
+    const error = Math.abs(actualTime - target);
+
+    $("elapsed").textContent =
+        actualTime.toFixed(3);
+
+    $("result").textContent =
+        `誤差 ${error.toFixed(3)} 秒`;
+
+
+    if (error < 0.05) {
+
+        $("result").classList.add("perfect");
+
+        $("judge").textContent = "PERFECT!";
+
+    } else if (actualTime < target) {
+
+        $("judge").textContent = "少し早かった！";
+
+    } else {
+
+        $("judge").textContent = "少し遅かった！";
+
+    }
+
+
+    $("nextBtn").disabled = false;
+
+    $("retryBtn").disabled = false;
+
+    sendState();
+
+}
+
+
+// ================================
+// 観客側のデータ受信
+// ================================
+
+function receiveHost(data) {
+
+    if (!data) return;
+
+
+    if (data.type === "hello") {
+
+        sendState();
+
+        return;
+
+    }
+
+
+    if (data.round !== round) {
+
+        sendState();
+
+        return;
+
+    }
+
+
+    if (data.type === "start" && phase === "ready") {
+
+        phase = "running";
+
+        hostStartTime = performance.now();
+
+        $("result").textContent = "計測中…";
+
+        $("nextBtn").disabled = true;
+
+        $("retryBtn").disabled = true;
+
+        updateTimer();
+
+    }
+
+
+    if (
+
+        data.type === "stop" &&
+
+        phase === "running" &&
+
+        Number.isFinite(data.time) &&
+
+        data.time >= 0
+
+    ) {
+
+        showResult(data.time);
+
+    }
+
+}
+
+
+// ================================
+// プレイヤー側のデータ受信
+// ================================
+
+function receivePlayer(data) {
+
+    if (!data || data.type !== "state") return;
+
+    playerRound = data.round;
+
+
+    if (data.phase === "running") {
+
+        if (playerPhase !== "running") {
+
+            playerPhase = "locked";
+
+        }
+
+    } else {
+
+        playerPhase = data.phase;
+
+    }
+
+    updatePlayer();
+
+}
+
+
+// ================================
+// プレイヤー画面の更新
+// ================================
+
+function updatePlayer() {
+
+    $("startBtn").disabled =
+        playerPhase !== "ready";
+
+    $("stopBtn").disabled =
+        playerPhase !== "running";
+
+
+    const messages = {
+
+        waiting: "観客用画面の準備待ち",
+
+        ready: "準備ができたら START",
+
+        running: "頭の中でカウントしてね",
+
+        finished: "チャレンジ終了！",
+
+        locked: "計測中です"
+
+    };
+
+
+    $("playerStatus").textContent =
+        messages[playerPhase];
+
+}
+
+
+// ================================
+// 全画面表示
+// ================================
+
+async function fullscreen() {
+
+    try {
+
+        if (!document.fullscreenElement) {
+
+            await document.documentElement.requestFullscreen();
+
+        } else {
+
+            await document.exitFullscreen();
+
+        }
+
+    } catch {
+
+        alert("F11キーで全画面表示してください。");
+
+    }
+
+}
+
+
+// ================================
+// アプリ起動
+// ================================
+
+if (mode === "host") {
+
+    $("host").hidden = false;
+
+    newTarget();
+
+
+    if (typeof Peer === "undefined") {
+
+        $("hostStatus").textContent =
+            "通信ライブラリの読み込みに失敗しました";
+
+    } else {
+
+        initHost();
+
+    }
+
+
+} else if (mode === "player") {
+
+    $("player").hidden = false;
+
+    updatePlayer();
+
+
+    if (typeof Peer === "undefined") {
+
+        $("playerStatus").textContent =
+            "ページを再読み込みしてください";
+
+    } else {
+
+        initPlayer();
+
+    }
+
+
+} else {
+
+    $("home").hidden = false;
+
+}
+
+</script>
+
+</body>
+</html>
