@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>COUNT IT!</title>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
 <style>
 
@@ -36,10 +36,10 @@ body {
 }
 
 header {
-    padding: 22px;
-    letter-spacing: 7px;
+    padding: 20px;
     font-size: 24px;
     font-weight: bold;
+    letter-spacing: 7px;
 }
 
 .container {
@@ -49,7 +49,7 @@ header {
 }
 
 .panel {
-    padding: 30px 20px;
+    padding: 25px 20px;
     background: var(--panel);
     border: 1px solid #39282C20;
     border-radius: 24px;
@@ -61,7 +61,6 @@ h1 {
 }
 
 .label {
-    color: var(--brown);
     font-size: 17px;
     font-weight: bold;
     letter-spacing: 5px;
@@ -72,11 +71,9 @@ h1 {
     font-weight: bold;
     font-variant-numeric: tabular-nums;
     line-height: 1.2;
-    color: var(--brown);
 }
 
 .elapsed {
-    color: var(--brown);
     font-size: clamp(45px, 10vw, 110px);
     font-weight: bold;
     font-variant-numeric: tabular-nums;
@@ -90,21 +87,19 @@ h1 {
 .line {
     height: 1px;
     background: var(--blue);
-    margin: 20px 0;
+    margin: 15px 0;
 }
 
 .result {
     font-size: clamp(25px, 5vw, 45px);
     font-weight: bold;
-    margin: 20px auto 8px;
+    margin: 15px auto 8px;
     padding: 16px;
     background: var(--yellow);
-    color: var(--brown);
     border-radius: 14px;
 }
 
 .status {
-    color: var(--brown);
     min-height: 24px;
     font-weight: 500;
 }
@@ -144,7 +139,7 @@ button:disabled {
 }
 
 .controls {
-    margin: 20px 0;
+    margin: 15px 0;
 }
 
 .player {
@@ -179,8 +174,8 @@ button:disabled {
 @media (max-width: 600px) {
 
     header {
-        padding: 18px;
         font-size: 20px;
+        padding: 18px;
     }
 
     .panel {
@@ -203,9 +198,9 @@ button:disabled {
 
 <main class="container">
 
-<!-- ============================= -->
+<!-- ============================== -->
 <!-- ホーム画面 -->
-<!-- ============================= -->
+<!-- ============================== -->
 
 <section id="home" class="panel" hidden>
 
@@ -227,9 +222,9 @@ button:disabled {
 </section>
 
 
-<!-- ============================= -->
+<!-- ============================== -->
 <!-- 観客用画面 -->
-<!-- ============================= -->
+<!-- ============================== -->
 
 <section id="host" hidden>
 
@@ -238,7 +233,7 @@ button:disabled {
         <div class="label">TARGET</div>
 
         <div class="target">
-            <span id="target">0.0</span>
+            <span id="target">--.-</span>
             <span class="unit">秒</span>
         </div>
 
@@ -261,14 +256,21 @@ button:disabled {
 
     <div class="controls">
 
-        <button id="nextBtn" onclick="newTarget()">
+        <button id="nextBtn"
+                onclick="newTarget()" disabled>
             次のお題
         </button>
 
         <button id="retryBtn"
                 class="secondary"
-                onclick="resetRound()">
+                onclick="resetRound()" disabled>
             同じお題でもう一度
+        </button>
+
+        <button id="cancelBtn"
+                class="secondary"
+                onclick="resetRound()" disabled>
+            計測中止
         </button>
 
         <button class="secondary"
@@ -290,9 +292,9 @@ button:disabled {
 </section>
 
 
-<!-- ============================= -->
+<!-- ============================== -->
 <!-- プレイヤー用画面 -->
-<!-- ============================= -->
+<!-- ============================== -->
 
 <section id="player" class="player" hidden>
 
@@ -318,6 +320,8 @@ button:disabled {
             STOP
         </button>
 
+        <p id="playerConnection" class="status"></p>
+
         <button class="secondary"
                 onclick="location.hash=''">
             ホームへ
@@ -329,523 +333,353 @@ button:disabled {
 
 </main>
 
+
 <script>
+
+// ======================================
+// Supabaseの設定
+// ここだけ自分のものに変更する
+// ======================================
+
+const SUPABASE_URL = "https://bxzpgotrzxcjjcarumak.supabase.co";
+
+const SUPABASE_KEY = "sb_publishable_7BzqIJyyM5ahVPhw1ER6Ww_ZavYmVgx";
+
+
+// ======================================
+// 基本設定
+// ======================================
 
 const $ = id => document.getElementById(id);
 
-
-// ================================
-// 基本設定
-// ================================
-
-// 自動接続用の固定ID
-// プレイヤーによる入力は不要
-
-const ROOM_ID = "count-it-xmas-2026-f8k2m9q4";
-
 const mode = location.hash.slice(1);
 
-let peer = null;
-let connection = null;
-let connectTimeout = null;
+const TABLE = "count_it_game";
 
-let target = 0;
-let round = "";
-let phase = "ready";
+let db = null;
+let state = null;
 
-let playerRound = "";
-let playerPhase = "waiting";
+let online = false;
+let busy = false;
+let reading = false;
 
-let startTime = 0;
-let hostStartTime = 0;
-let animationId;
+let actionError = "";
+
+let localStart = null;
+let runRevision = null;
+let stoppedTime = null;
+
+let hostStart = 0;
+let animationId = null;
 
 
-// ================================
+// ======================================
 // 画面切り替え
-// ================================
+// ======================================
 
 window.addEventListener("hashchange", () => {
-
-    if (peer) peer.destroy();
-
     location.reload();
-
-});
-
-window.addEventListener("pagehide", () => {
-
-    if (peer) peer.destroy();
-
 });
 
 
-// ================================
+// ======================================
 // ランダムなお題生成
-// ================================
+// ======================================
 
-function newTarget() {
+async function newTarget() {
 
-    if (phase === "running") return;
+    if (!state || busy || !online) return;
+
+    if (state.phase === "running") return;
 
     let next;
 
     do {
 
-        // 5.0〜10.0秒
-        // 小数第1位までの全51通り
+        // 5.0〜10.0秒の全51通り
 
         next =
             (Math.floor(Math.random() * 51) + 50) / 10;
 
-    } while (next === target);
+    } while (next === Number(state.target));
 
-    target = next;
-
-    $("target").textContent = target.toFixed(1);
-
-    resetRound();
+    await saveState({
+        target: next,
+        phase: "ready",
+        elapsed: 0
+    });
 
 }
 
 
-// ================================
+// ======================================
 // ゲームのリセット
-// ================================
+// ======================================
 
-function resetRound() {
+async function resetRound() {
 
-    if (phase === "running") return;
+    if (!state || busy || !online) return;
 
-    cancelAnimationFrame(animationId);
-
-    round = Math.random().toString(36).slice(2);
-
-    phase = "ready";
-
-    $("elapsed").textContent = "0.000";
-
-    $("result").textContent = "スタート待ち";
-
-    $("result").classList.remove("perfect");
-
-    $("judge").textContent = "";
-
-    $("nextBtn").disabled = false;
-
-    $("retryBtn").disabled = false;
-
-    sendState();
+    await saveState({
+        phase: "ready",
+        elapsed: 0
+    });
 
 }
 
 
-// ================================
-// データ送信
-// ================================
+// ======================================
+// Supabaseへの保存
+// ======================================
 
-function send(data) {
+async function saveState(patch) {
 
-    if (!connection || !connection.open) {
+    if (!state || busy) return false;
 
-        return false;
+    const revision = Number(state.revision);
 
-    }
+    busy = true;
+    actionError = "";
+
+    render();
 
     try {
 
-        connection.send(data);
+        const { data, error } = await db
+            .from(TABLE)
+            .update({
+                ...patch,
+                revision: revision + 1
+            })
+            .eq("id", 1)
+            .eq("revision", revision)
+            .select()
+            .maybeSingle();
+
+        if (error) throw error;
+
+        if (!data) {
+            throw new Error(
+                "別の端末でゲーム状態が変更されました"
+            );
+        }
+
+        online = true;
+
+        applyState(data);
 
         return true;
 
-    } catch {
+    } catch (error) {
+
+        console.error(error);
+
+        actionError =
+            "保存に失敗しました。もう一度確認してください。";
+
+        await loadState();
 
         return false;
 
-    }
+    } finally {
 
-}
+        busy = false;
 
-
-function sendState() {
-
-    // プレイヤー側には
-    // お題・経過時間を送信しない
-
-    send({
-
-        type: "state",
-
-        phase: phase,
-
-        round: round
-
-    });
-
-}
-
-
-// ================================
-// 観客側の自動接続
-// ================================
-
-function initHost() {
-
-    peer = new Peer(ROOM_ID);
-
-    peer.on("open", () => {
-
-        $("hostStatus").textContent =
-            "プレイヤーの準備待ち";
-
-    });
-
-
-    peer.on("connection", conn => {
-
-        // プレイヤーは同時に1台
-
-        if (connection) {
-
-            conn.close();
-
-            return;
-
-        }
-
-        connection = conn;
-
-
-        connectTimeout = setTimeout(() => {
-
-            if (connection === conn && !conn.open) {
-
-                hostDisconnected(conn);
-
-                conn.close();
-
-            }
-
-        }, 10000);
-
-
-        conn.on("open", () => {
-
-            if (connection !== conn) return;
-
-            clearTimeout(connectTimeout);
-
-            $("hostStatus").textContent =
-                "プレイできます";
-
-            sendState();
-
-        });
-
-
-        conn.on("data", data => {
-
-            if (connection === conn) {
-
-                receiveHost(data);
-
-            }
-
-        });
-
-
-        conn.on("close", () => {
-
-            hostDisconnected(conn);
-
-        });
-
-
-        conn.on("error", () => {
-
-            hostDisconnected(conn);
-
-            conn.close();
-
-        });
-
-    });
-
-
-    peer.on("error", () => {
-
-        $("hostStatus").textContent =
-            "通信エラー。ページを再読み込みしてください。";
-
-    });
-
-
-    peer.on("disconnected", () => {
-
-        if (!peer.destroyed) {
-
-            peer.reconnect();
-
-        }
-
-    });
-
-}
-
-
-// ================================
-// 観客側の通信切断
-// ================================
-
-function hostDisconnected(conn) {
-
-    if (connection !== conn) return;
-
-    clearTimeout(connectTimeout);
-
-    connection = null;
-
-    $("hostStatus").textContent =
-        "プレイヤーの準備待ち";
-
-    if (phase === "running") {
-
-        phase = "ready";
-
-        resetRound();
-
-        $("judge").textContent =
-            "通信が切れたため計測を中止しました";
+        render();
 
     }
 
 }
 
 
-// ================================
-// プレイヤー側の自動接続
-// ================================
+// ======================================
+// Supabaseからデータ取得
+// ======================================
 
-function initPlayer() {
+async function loadState() {
 
-    peer = new Peer();
+    if (reading || !db) return;
 
+    reading = true;
 
-    peer.on("open", () => {
+    try {
 
-        autoConnect();
+        const { data, error } = await db
+            .from(TABLE)
+            .select("*")
+            .eq("id", 1)
+            .single();
 
-    });
+        if (error) throw error;
 
+        online = true;
 
-    peer.on("error", () => {
+        applyState(data);
 
-        if (!connection || !connection.open) {
+    } catch (error) {
 
-            playerDisconnected(connection);
+        console.error(error);
 
-        }
+        online = false;
 
-    });
+    } finally {
 
+        reading = false;
 
-    peer.on("disconnected", () => {
+        render();
 
-        if (!peer.destroyed) {
-
-            peer.reconnect();
-
-        }
-
-    });
-
-
-    // 観客用画面が開かれるまで
-    // 2秒ごとに自動接続を試みる
-
-    setInterval(() => {
-
-        if (!peer || peer.destroyed) {
-
-            return;
-
-        }
-
-        autoConnect();
-
-    }, 2000);
+    }
 
 }
 
 
-function autoConnect() {
+// ======================================
+// 新しい状態を受け取る
+// ======================================
 
-    if (!peer || !peer.open || connection) {
+function applyState(data) {
 
+    if (!data) return;
+
+    // 古い通信結果による上書きを防止
+
+    if (
+        state &&
+        Number(data.revision) <= Number(state.revision)
+    ) {
         return;
-
     }
 
-    const conn = peer.connect(ROOM_ID, {
+    state = data;
 
-        reliable: true
+    actionError = "";
 
-    });
+    if (mode === "host") {
 
-    connection = conn;
+        cancelAnimationFrame(animationId);
 
+        if (state.phase === "running") {
 
-    connectTimeout = setTimeout(() => {
+            hostStart = performance.now();
 
-        if (connection === conn && !conn.open) {
-
-            playerDisconnected(conn);
+            updateTimer();
 
         }
 
-    }, 8000);
+    }
 
+    if (mode === "player") {
 
-    conn.on("open", () => {
+        if (
+            state.phase !== "running" ||
+            Number(state.revision) !== runRevision
+        ) {
 
-        if (connection !== conn) return;
-
-        clearTimeout(connectTimeout);
-
-        send({
-
-            type: "hello"
-
-        });
-
-    });
-
-
-    conn.on("data", data => {
-
-        if (connection === conn) {
-
-            receivePlayer(data);
+            localStart = null;
+            runRevision = null;
+            stoppedTime = null;
 
         }
 
-    });
+    }
 
-
-    conn.on("close", () => {
-
-        playerDisconnected(conn);
-
-    });
-
-
-    conn.on("error", () => {
-
-        playerDisconnected(conn);
-
-    });
+    render();
 
 }
 
 
-// ================================
-// プレイヤー側の通信切断
-// ================================
+// ======================================
+// プレイヤー START
+// ======================================
 
-function playerDisconnected(conn) {
+async function startGame() {
 
-    if (connection !== conn) return;
+    if (
+        !state ||
+        busy ||
+        !online ||
+        state.phase !== "ready" ||
+        Number(state.revision) === 0
+    ) {
+        return;
+    }
 
-    clearTimeout(connectTimeout);
+    // プレイヤーのスマホ内部で計測開始
 
-    connection = null;
+    localStart = performance.now();
 
-    if (conn) conn.close();
+    runRevision = Number(state.revision) + 1;
 
-    playerPhase = "waiting";
+    stoppedTime = null;
 
-    updatePlayer();
+    const success = await saveState({
+        phase: "running",
+        elapsed: 0
+    });
 
-}
+    if (
+        !success &&
+        (
+            state.phase !== "running" ||
+            Number(state.revision) !== runRevision
+        )
+    ) {
 
+        localStart = null;
+        runRevision = null;
 
-// ================================
-// STARTボタン
-// ================================
-
-function startGame() {
-
-    if (playerPhase !== "ready") return;
-
-    // スマホ内部で計測開始
-
-    startTime = performance.now();
-
-    playerPhase = "running";
-
-
-    if (!send({
-
-        type: "start",
-
-        round: playerRound
-
-    })) {
-
-        playerDisconnected(connection);
+        render();
 
     }
 
-    updatePlayer();
-
 }
 
 
-// ================================
-// STOPボタン
-// ================================
+// ======================================
+// プレイヤー STOP
+// ======================================
 
-function stopGame() {
+async function stopGame() {
 
-    if (playerPhase !== "running") return;
+    if (
+        !state ||
+        busy ||
+        state.phase !== "running" ||
+        localStart === null ||
+        Number(state.revision) !== runRevision
+    ) {
+        return;
+    }
 
-    // 実際に経過した秒数を計算
+    // 通信時間を含めずスマホ内で測定
 
-    const actualTime =
-        (performance.now() - startTime) / 1000;
+    if (stoppedTime === null) {
 
-    playerPhase = "finished";
-
-
-    if (!send({
-
-        type: "stop",
-
-        round: playerRound,
-
-        time: actualTime
-
-    })) {
-
-        playerDisconnected(connection);
+        stoppedTime =
+            (performance.now() - localStart) / 1000;
 
     }
 
-    updatePlayer();
+    // 送信失敗時も元の測定値を維持
+
+    await saveState({
+        phase: "finished",
+        elapsed: stoppedTime
+    });
 
 }
 
 
-// ================================
-// 観客側のリアルタイム表示
-// ================================
+// ======================================
+// 観客用リアルタイムタイマー
+// ======================================
 
 function updateTimer() {
 
-    if (phase !== "running") return;
+    if (!state || state.phase !== "running") return;
 
     const elapsed =
-        (performance.now() - hostStartTime) / 1000;
+        (performance.now() - hostStart) / 1000;
 
     $("elapsed").textContent = elapsed.toFixed(3);
 
@@ -854,183 +688,202 @@ function updateTimer() {
 }
 
 
-// ================================
-// 結果表示
-// ================================
+// ======================================
+// 観客用画面の更新
+// ======================================
 
-function showResult(actualTime) {
+function renderHost() {
 
-    cancelAnimationFrame(animationId);
+    $("hostStatus").textContent = actionError ||
+        (online
+            ? "Supabase 同期中"
+            : "データベースとの通信待ち");
 
-    phase = "finished";
+    if (!state) return;
 
-    // お題との誤差の絶対値
+    $("target").textContent =
+        Number(state.target).toFixed(1);
 
-    const error = Math.abs(actualTime - target);
+    $("result").classList.remove("perfect");
 
-    $("elapsed").textContent =
-        actualTime.toFixed(3);
+    $("judge").textContent = "";
 
-    $("result").textContent =
-        `誤差 ${error.toFixed(3)} 秒`;
+    const running = state.phase === "running";
 
+    $("nextBtn").disabled =
+        busy || !online || running;
 
-    if (error < 0.05) {
+    $("retryBtn").disabled =
+        busy || !online || running;
 
-        $("result").classList.add("perfect");
-
-        $("judge").textContent = "PERFECT!";
-
-    } else if (actualTime < target) {
-
-        $("judge").textContent = "少し早かった！";
-
-    } else {
-
-        $("judge").textContent = "少し遅かった！";
-
-    }
+    $("cancelBtn").disabled =
+        busy || !online || !running;
 
 
-    $("nextBtn").disabled = false;
+    if (state.phase === "ready") {
 
-    $("retryBtn").disabled = false;
+        $("elapsed").textContent = "0.000";
 
-    sendState();
-
-}
-
-
-// ================================
-// 観客側のデータ受信
-// ================================
-
-function receiveHost(data) {
-
-    if (!data) return;
-
-
-    if (data.type === "hello") {
-
-        sendState();
-
-        return;
+        $("result").textContent = "スタート待ち";
 
     }
 
 
-    if (data.round !== round) {
-
-        sendState();
-
-        return;
-
-    }
-
-
-    if (data.type === "start" && phase === "ready") {
-
-        phase = "running";
-
-        hostStartTime = performance.now();
+    if (state.phase === "running") {
 
         $("result").textContent = "計測中…";
 
-        $("nextBtn").disabled = true;
-
-        $("retryBtn").disabled = true;
-
-        updateTimer();
-
     }
 
 
-    if (
+    if (state.phase === "finished") {
 
-        data.type === "stop" &&
+        const actual = Number(state.elapsed);
 
-        phase === "running" &&
+        const target = Number(state.target);
 
-        Number.isFinite(data.time) &&
+        const error = Math.abs(actual - target);
 
-        data.time >= 0
+        $("elapsed").textContent =
+            actual.toFixed(3);
 
-    ) {
+        $("result").textContent =
+            `誤差 ${error.toFixed(3)} 秒`;
 
-        showResult(data.time);
+        if (error < 0.05) {
 
-    }
+            $("result").classList.add("perfect");
 
-}
+            $("judge").textContent = "PERFECT!";
 
+        } else if (actual < target) {
 
-// ================================
-// プレイヤー側のデータ受信
-// ================================
+            $("judge").textContent =
+                "少し早かった！";
 
-function receivePlayer(data) {
+        } else {
 
-    if (!data || data.type !== "state") return;
-
-    playerRound = data.round;
-
-
-    if (data.phase === "running") {
-
-        if (playerPhase !== "running") {
-
-            playerPhase = "locked";
+            $("judge").textContent =
+                "少し遅かった！";
 
         }
 
-    } else {
+    }
 
-        playerPhase = data.phase;
+}
+
+
+// ======================================
+// プレイヤー用画面の更新
+// 数字は表示しない
+// ======================================
+
+function renderPlayer() {
+
+    $("startBtn").disabled = true;
+
+    $("stopBtn").disabled = true;
+
+    $("playerConnection").textContent =
+        actionError ||
+        (online
+            ? "Supabase 同期中"
+            : "通信を確認しています…");
+
+    if (!state) {
+
+        $("playerStatus").textContent =
+            "準備中…";
+
+        return;
 
     }
 
-    updatePlayer();
+
+    if (state.phase === "ready") {
+
+        const initialized =
+            Number(state.revision) > 0;
+
+        $("startBtn").disabled =
+            busy || !online || !initialized;
+
+        $("playerStatus").textContent =
+            busy
+                ? "スタート処理中…"
+                : initialized
+                    ? "準備ができたら START"
+                    : "観客用画面の準備待ち";
+
+    }
+
+
+    if (state.phase === "running") {
+
+        const ownRun =
+            localStart !== null &&
+            Number(state.revision) === runRevision;
+
+        $("stopBtn").disabled =
+            busy || !ownRun;
+
+        $("stopBtn").textContent =
+            stoppedTime !== null
+                ? "再送信"
+                : "STOP";
+
+        if (stoppedTime !== null) {
+
+            $("playerStatus").textContent =
+                "測定終了・結果送信中";
+
+        } else if (ownRun) {
+
+            $("playerStatus").textContent =
+                "頭の中でカウントしてね";
+
+        } else {
+
+            $("playerStatus").textContent =
+                "計測中です。観客側からリセットできます";
+
+        }
+
+    }
+
+
+    if (state.phase === "finished") {
+
+        $("playerStatus").textContent =
+            "チャレンジ終了！";
+
+        $("stopBtn").textContent = "STOP";
+
+    }
 
 }
 
 
-// ================================
-// プレイヤー画面の更新
-// ================================
+// ======================================
+// 画面更新
+// ======================================
 
-function updatePlayer() {
+function render() {
 
-    $("startBtn").disabled =
-        playerPhase !== "ready";
+    if (mode === "host") {
+        renderHost();
+    }
 
-    $("stopBtn").disabled =
-        playerPhase !== "running";
-
-
-    const messages = {
-
-        waiting: "観客用画面の準備待ち",
-
-        ready: "準備ができたら START",
-
-        running: "頭の中でカウントしてね",
-
-        finished: "チャレンジ終了！",
-
-        locked: "計測中です"
-
-    };
-
-
-    $("playerStatus").textContent =
-        messages[playerPhase];
+    if (mode === "player") {
+        renderPlayer();
+    }
 
 }
 
 
-// ================================
+// ======================================
 // 全画面表示
-// ================================
+// ======================================
 
 async function fullscreen() {
 
@@ -1038,7 +891,8 @@ async function fullscreen() {
 
         if (!document.fullscreenElement) {
 
-            await document.documentElement.requestFullscreen();
+            await document.documentElement
+                .requestFullscreen();
 
         } else {
 
@@ -1055,53 +909,109 @@ async function fullscreen() {
 }
 
 
-// ================================
-// アプリ起動
-// ================================
+// ======================================
+// Supabaseとの自動同期
+// ======================================
 
-if (mode === "host") {
+async function init() {
 
-    $("host").hidden = false;
+    if (mode !== "host" && mode !== "player") {
 
-    newTarget();
+        $("home").hidden = false;
 
-
-    if (typeof Peer === "undefined") {
-
-        $("hostStatus").textContent =
-            "通信ライブラリの読み込みに失敗しました";
-
-    } else {
-
-        initHost();
+        return;
 
     }
 
+    $(mode).hidden = false;
 
-} else if (mode === "player") {
+    if (
+        !window.supabase ||
+        !SUPABASE_URL.startsWith("https://") ||
+        SUPABASE_KEY.startsWith("ここに")
+    ) {
 
-    $("player").hidden = false;
+        const message =
+            "SupabaseのURL・APIキーを設定してください";
 
-    updatePlayer();
+        if (mode === "host") {
 
+            $("hostStatus").textContent = message;
 
-    if (typeof Peer === "undefined") {
+        } else {
 
-        $("playerStatus").textContent =
-            "ページを再読み込みしてください";
+            $("playerStatus").textContent = message;
 
-    } else {
+        }
 
-        initPlayer();
+        return;
 
     }
 
+    db = window.supabase.createClient(
+        SUPABASE_URL,
+        SUPABASE_KEY,
+        {
+            auth: {
+                persistSession: false,
+                autoRefreshToken: false
+            }
+        }
+    );
 
-} else {
 
-    $("home").hidden = false;
+    // リアルタイム通信
+
+    db.channel("count-it-game")
+        .on(
+            "postgres_changes",
+            {
+                event: "UPDATE",
+                schema: "public",
+                table: TABLE,
+                filter: "id=eq.1"
+            },
+            payload => {
+
+                online = true;
+
+                applyState(payload.new);
+
+                render();
+
+            }
+        )
+        .subscribe(status => {
+
+            if (status === "SUBSCRIBED") {
+
+                loadState();
+
+            }
+
+        });
+
+
+    // リアルタイム通信が途切れても
+    // 1.5秒ごとに状態を確認する
+
+    await loadState();
+
+    if (
+        mode === "host" &&
+        state &&
+        Number(state.revision) === 0
+    ) {
+
+        await newTarget();
+
+    }
+
+    setInterval(loadState, 1500);
 
 }
+
+init();
 
 </script>
 
